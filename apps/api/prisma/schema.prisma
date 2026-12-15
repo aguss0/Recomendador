@@ -1,0 +1,228 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum FeatureCategory {
+  GENRE
+  MECHANIC
+  THEME
+  MODE
+  VISUAL_STYLE
+  PERSPECTIVE
+}
+
+enum CompanyRole {
+  DEVELOPER
+  PUBLISHER
+}
+
+enum PlayStatus {
+  PLAYING
+  FINISHED
+  PAUSED
+  ABANDONED
+}
+
+enum FeedbackType {
+  NOT_INTERESTED
+  ALREADY_PLAYED
+}
+
+enum ActivityType {
+  GAME_ADDED
+  STATUS_CHANGED
+  RATED
+  FAVORITED
+  GAME_REMOVED
+}
+
+// ---------- Catálogo ----------
+
+model Game {
+  id                 Int       @id @default(autoincrement())
+  slug               String    @unique
+  name               String
+  summary            String?
+  coverUrl           String?
+  releaseDate        DateTime? @db.Date
+  /// Promedio externo, de 0 a 100.
+  rating             Float?
+  ratingCount        Int       @default(0)
+  externalSource     String
+  externalId         String
+  /// Si es un remaster o una edición expandida, el externalId del original.
+  originalExternalId String?
+  /// Slugs de las sagas a las que pertenece.
+  series             String[]  @default([])
+  /// Tags crudos del proveedor: permiten recalcular las features sin volver a descargar.
+  externalTags       Json      @default("{}")
+  syncedAt           DateTime  @default(now())
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  features  GameFeature[]
+  platforms GamePlatform[]
+  companies GameCompany[]
+  entries   UserGame[]
+  feedback  RecommendationFeedback[]
+  activity  ActivityEvent[]
+
+  @@unique([externalSource, externalId])
+  @@index([ratingCount(sort: Desc)])
+  @@index([releaseDate])
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Game_name_trgm_idx")
+}
+
+model Feature {
+  id       Int             @id @default(autoincrement())
+  slug     String          @unique
+  name     String
+  category FeatureCategory
+
+  games       GameFeature[]
+  preferences UserFeaturePreference[]
+
+  @@index([category])
+}
+
+model Platform {
+  id   Int    @id @default(autoincrement())
+  slug String @unique
+  name String
+
+  games GamePlatform[]
+  users UserPlatform[]
+}
+
+model Company {
+  id   Int    @id @default(autoincrement())
+  slug String @unique
+  name String
+
+  games GameCompany[]
+}
+
+model GameFeature {
+  gameId    Int
+  featureId Int
+  game      Game    @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  feature   Feature @relation(fields: [featureId], references: [id], onDelete: Cascade)
+
+  @@id([gameId, featureId])
+  @@index([featureId])
+}
+
+model GamePlatform {
+  gameId     Int
+  platformId Int
+  game       Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  platform   Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@id([gameId, platformId])
+  @@index([platformId])
+}
+
+model GameCompany {
+  gameId    Int
+  companyId Int
+  role      CompanyRole
+  game      Game        @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  company   Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@id([gameId, companyId, role])
+  @@index([companyId])
+}
+
+// ---------- Usuarios ----------
+
+model User {
+  id           Int       @id @default(autoincrement())
+  /// Se guarda siempre en minúsculas.
+  email        String    @unique
+  username     String    @unique
+  passwordHash String
+  avatarUrl    String?
+  onboardedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  library     UserGame[]
+  platforms   UserPlatform[]
+  preferences UserFeaturePreference[]
+  feedback    RecommendationFeedback[]
+  activity    ActivityEvent[]
+}
+
+model UserGame {
+  id           Int        @id @default(autoincrement())
+  userId       Int
+  gameId       Int
+  status       PlayStatus
+  startedAt    DateTime?  @db.Date
+  lastPlayedAt DateTime?  @db.Date
+  /// De 1 a 10 (con CHECK en la migración).
+  rating       Int?       @db.SmallInt
+  comment      String?
+  isFavorite   Boolean    @default(false)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game Game @relation(fields: [gameId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, gameId])
+  @@index([userId, status])
+  @@index([gameId])
+}
+
+model UserPlatform {
+  userId     Int
+  platformId Int
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  platform   Platform @relation(fields: [platformId], references: [id], onDelete: Cascade)
+
+  @@id([userId, platformId])
+  @@index([platformId])
+}
+
+/// Preferencias explícitas elegidas en el onboarding o en el perfil.
+model UserFeaturePreference {
+  userId    Int
+  featureId Int
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  feature   Feature @relation(fields: [featureId], references: [id], onDelete: Cascade)
+
+  @@id([userId, featureId])
+  @@index([featureId])
+}
+
+model RecommendationFeedback {
+  userId    Int
+  gameId    Int
+  type      FeedbackType
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game      Game         @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@id([userId, gameId])
+  @@index([gameId])
+}
+
+model ActivityEvent {
+  id        Int          @id @default(autoincrement())
+  userId    Int
+  gameId    Int?
+  type      ActivityType
+  payload   Json         @default("{}")
+  createdAt DateTime     @default(now())
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game      Game?        @relation(fields: [gameId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([gameId])
+}

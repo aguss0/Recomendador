@@ -1,0 +1,26 @@
+{
+  "name": "recomendador",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:migrate": "npm run db:migrate -w @recomendador/api",
+    "db:seed": "npm run db:seed -w @recomendador/api",
+    "dev": "npm run dev -w @recomendador/api",
+    "dev:web": "npm run dev -w @recomendador/web",
+    "sync": "npm run sync -w @recomendador/api --",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}
